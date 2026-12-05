@@ -525,12 +525,17 @@ function renderSections() {
   for (const s of rest) els.library.appendChild(renderCard(s, "library"));
 }
 
+function seriesCoverUrl(name) {
+  const base = `/api/series/${encodeURIComponent(name)}/cover`;
+  const current = seriesProgress(name)?.current;
+  return current ? base + "?chapter=" + encodeURIComponent(current) : base;
+}
+
 function renderCard(s, kind) {
   const card = document.createElement("div");
   card.className = "series-card";
-  const enc = encodeURIComponent(s.name);
   const cover = s.has_cover
-    ? `<img class="cover" src="/api/series/${enc}/cover" alt="" loading="lazy">`
+    ? `<img class="cover" src="${seriesCoverUrl(s.name)}" alt="" loading="lazy">`
     : `<div class="cover-placeholder">${escapeHtml(initials(s.title))}</div>`;
 
   if (kind === "inprogress") {
@@ -611,7 +616,7 @@ const STATUS_LABELS = { 1: "Ongoing", 2: "Completed", 3: "Licensed", 5: "Cancell
 function renderSeriesDetail(series, d, hasCover) {
   d = d || {};
   const cover = hasCover
-    ? `<img class="sd-cover" src="/api/series/${encodeURIComponent(series.name)}/cover" alt="">`
+    ? `<img class="sd-cover" src="${seriesCoverUrl(series.name)}" alt="">`
     : "";
   const author = d.author ? escapeHtml(d.author) : "";
   const artist = d.artist && d.artist !== d.author ? escapeHtml(d.artist) : "";
