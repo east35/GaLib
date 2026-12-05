@@ -30,6 +30,8 @@ const els = {
   topbarActions: $(".topbar-actions"),
   refreshLibrary: $("#refresh-library"),
   reader: $("#reader"),
+  leaves: $("#reader-leaves"),
+  companion: $("#reader-companion"),
   readerImg: $("#reader-img"),
   readerChapterBtn: $("#reader-chapter-btn"),
   readerChapterLabel: $("#reader-chapter-label"),
@@ -41,7 +43,6 @@ const els = {
   readerClose: $("#reader-close"),
   readerCrop: $("#reader-crop"),
   readerSpread: $("#reader-spread"),
-  readerFullWidth: $("#reader-full-width"),
   readerRefresh: $("#reader-refresh"),
   readerRefreshPanel: $("#reader-refresh-panel"),
   readerRefreshSlider: $("#reader-refresh-slider"),
@@ -886,20 +887,65 @@ function updateSpreadSwitch() {
   els.readerSpread.setAttribute("aria-pressed", spreadEnabled ? "true" : "false");
 }
 
-// Full-width mode scales portrait pages to the viewport width. Page-turn taps
-// first move through any vertically cropped content, one viewport at a time.
-// Reuse HonLib's column-constraint glyphs: framed lines for constrained pages,
-// edge-to-edge lines for full-width pages.
-const WIDTH_CONSTRAINED_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20"><path d="M4 4v16M20 4v16" /><path d="M9 8h6M9 12h6M9 16h6" /></svg>';
-const WIDTH_FULL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20"><path d="M3 8h18M3 12h18M3 16h18" /></svg>';
-let fullWidthEnabled = false;
-try { fullWidthEnabled = localStorage.getItem("manga-dl.fullWidth") === "1"; } catch (_) {}
+const viewButton = $("#reader-view");
+const viewPanel = $("#reader-view-panel");
+const viewChoices = [...viewPanel.querySelectorAll("[data-view]")];
+const dualViewport = matchMedia("(orientation: landscape) and (min-width: 640px)");
+const portraitViewport = matchMedia("(orientation: portrait)");
+let readingView = "page";
+try {
+  const saved = localStorage.getItem("manga-dl.readingView");
+  if (viewChoices.some(choice => choice.dataset.view === saved)) readingView = saved;
+  else if (localStorage.getItem("manga-dl.dual") === "1") readingView = "dual";
+  else if (localStorage.getItem("manga-dl.fullWidth") === "1") readingView = "width";
+} catch (_) {}
 
-function updateFullWidthSwitch() {
-  els.readerFullWidth.setAttribute("aria-pressed", fullWidthEnabled ? "true" : "false");
-  els.readerFullWidth.innerHTML = fullWidthEnabled ? WIDTH_FULL_SVG : WIDTH_CONSTRAINED_SVG;
-  els.readerStage.classList.toggle("full-width-active", fullWidthEnabled);
+function dualActive() { return readingView === "dual" && dualViewport.matches; }
+function updateReadingView() {
+  const effective = readingView === "dual" && !dualActive() ? "page" : readingView;
+  for (const choice of viewChoices) {
+    const active = choice.dataset.view === effective;
+    choice.setAttribute("aria-pressed", String(active));
+    choice.disabled = choice.dataset.view === "dual" && !dualViewport.matches;
+    if (active) {
+      viewButton.replaceChildren(choice.querySelector("svg").cloneNode(true));
+      viewButton.title = "Reading view: " + choice.textContent.trim();
+      viewButton.setAttribute("aria-label", viewButton.title);
+    }
+  }
+  $("#dual-hint").hidden = dualViewport.matches;
+  els.readerSpread.hidden = readingView !== "page";
+  els.readerStage.classList.toggle("full-width-active", effective === "width");
 }
+function closeViewPanel() {
+  viewPanel.hidden = true;
+  viewButton.setAttribute("aria-expanded", "false");
+}
+viewButton.addEventListener("click", () => {
+  if (!viewPanel.hidden) return closeViewPanel();
+  closeRefreshPanel();
+  viewPanel.hidden = false;
+  viewButton.setAttribute("aria-expanded", "true");
+  positionMenuStrip();
+  viewPanel.querySelector('[data-view][aria-pressed="true"]').focus();
+});
+for (const choice of viewChoices) {
+  choice.addEventListener("click", () => {
+    readingView = choice.dataset.view;
+    try { localStorage.setItem("manga-dl.readingView", readingView); } catch (_) {}
+    updateReadingView();
+    closeViewPanel();
+    viewButton.focus();
+    if (reader) showPage();
+  });
+}
+document.addEventListener("pointerdown", event => {
+  if (!viewPanel.hidden && !viewPanel.contains(event.target) && !viewButton.contains(event.target)) closeViewPanel();
+});
+dualViewport.addEventListener("change", () => {
+  updateReadingView();
+  if (reader && readingView === "dual") showPage();
+});
 
 // E-ink page refresh: after N forward page turns, flash the screen solid
 // black→white to force a full waveform refresh and clear ghosting. 0 = off.
@@ -983,10 +1029,12 @@ let panStart = null;
 let lastTapAt = 0;
 let lastTapPos = null;
 
+function zoomTarget() { return els.companion.hidden ? els.readerImg : els.leaves; }
+
 function isZoomed() { return zoomState.scale > 1.001; }
 
 function applyZoomTransform() {
-  const img = els.readerImg;
+  const img = zoomTarget();
   const spread = els.readerStage.classList.contains("spread-active");
   const parts = [];
   if (zoomState.tx || zoomState.ty) parts.push(`translate(${zoomState.tx}px, ${zoomState.ty}px)`);
@@ -1003,8 +1051,8 @@ function resetZoom() {
 
 function clampPan() {
   const stage = els.readerStage.getBoundingClientRect();
-  const w = els.readerImg.offsetWidth * zoomState.scale;
-  const h = els.readerImg.offsetHeight * zoomState.scale;
+  const w = zoomTarget().offsetWidth * zoomState.scale;
+  const h = zoomTarget().offsetHeight * zoomState.scale;
   const maxX = Math.max(0, (w - stage.width) / 2);
   const maxY = Math.max(0, (h - stage.height) / 2);
   zoomState.tx = Math.max(-maxX, Math.min(maxX, zoomState.tx));
@@ -1155,7 +1203,7 @@ function applySpreadLayout(natW, natH) {
   // A landscape spread takes precedence over full-width's portrait scrolling.
   // The full-width preference remains enabled and resumes on the next portrait
   // page; only the current page's layout changes.
-  const active = spreadEnabled && natW > 0 && natW > natH;
+  const active = readingView === "page" && portraitViewport.matches && spreadEnabled && natW > 0 && natW > natH;
   els.readerStage.classList.toggle("spread-active", active);
   if (!active) {
     img.style.width = "";
@@ -1175,7 +1223,13 @@ function applySpreadLayout(natW, natH) {
 }
 
 // Re-apply from the currently displayed image (resize / fullscreen / toggle).
-function updateSpreadLayout() { applySpreadLayout(); }
+function updateSpreadLayout() {
+  applySpreadLayout();
+  if (reader?.pairRatio && !els.companion.hidden) {
+    els.leaves.style.height = Math.min(els.readerStage.clientHeight,
+      els.readerStage.clientWidth / reader.pairRatio) + "px";
+  }
+}
 
 window.addEventListener("resize", () => { updateSpreadLayout(); positionMenuStrip(); });
 
@@ -1187,29 +1241,59 @@ function pageUrl(idx) {
 // Bumped on every page turn so a slow decode from an old turn can't apply late.
 let pageToken = 0;
 
+async function decodePage(url) {
+  const image = new Image();
+  image.src = url;
+  try { await image.decode(); } catch (_) {}
+  return image;
+}
+
 async function showPage() {
   if (!reader) return;
   const token = ++pageToken;
+  reader.visiblePages = 1;
   const url = pageUrl(reader.index);
-  els.readerCounter.textContent = `${reader.index + 1} / ${reader.pages}`;
-  saveReaderProgress();
-
-  // Decode the next page off-screen FIRST, so we know its orientation before the
-  // visible <img> shows it. The current page stays put while this runs — then we
-  // swap the image content and its rotation together in a single repaint, so
-  // e-ink never sees the un-rotated frame flash to rotated.
-  const probe = new Image();
-  probe.src = url;
-  try {
-    await probe.decode();
-  } catch (_) {
-    // decode() unsupported/failed — fall through; the load handler will catch up.
+  const dual = dualActive();
+  const backward = reader.pageEdge === "bottom";
+  const adjacent = reader.index + (backward ? -1 : 1);
+  // Remember actual boundaries so reversing at an odd trailing page or a wide
+  // illustration returns to exactly the same spread.
+  reader.spreads ??= new Map();
+  const historyKey = reader.chapter + "/" + (cropEnabled ? "cropped/" : "original/");
+  const knownSingle = reader.spreads.get(historyKey + reader.index) === 1;
+  const candidate = dual && !knownSingle && adjacent >= 0 && adjacent < reader.pages;
+  reader.loadingSpread = dual;
+  const [probe, neighbor] = await Promise.all([
+    decodePage(url), candidate ? decodePage(pageUrl(adjacent)) : null,
+  ]);
+  if (token !== pageToken || !reader) return;
+  const portrait = image => image && image.naturalWidth > 0 && image.naturalWidth <= image.naturalHeight;
+  const paired = portrait(probe) && portrait(neighbor);
+  const first = paired && backward ? neighbor : probe;
+  const second = paired && backward ? probe : neighbor;
+  if (paired && backward) reader.index = adjacent;
+  reader.visiblePages = paired ? 2 : 1;
+  const end = reader.index + reader.visiblePages;
+  if (dual) {
+    reader.spreads.set(historyKey + reader.index, reader.visiblePages);
+    reader.spreads.set(historyKey + (end - 1), reader.visiblePages);
   }
-  if (token !== pageToken || !reader) return; // a newer turn superseded this one
-
+  reader.loadingSpread = false;
+  els.readerCounter.textContent = paired
+    ? `${reader.index + 1}–${end} / ${reader.pages}`
+    : `${reader.index + 1} / ${reader.pages}`;
+  saveReaderProgress();
   resetZoom();
-  applySpreadLayout(probe.naturalWidth, probe.naturalHeight);
-  els.readerImg.src = url;
+  els.readerImg.style.transform = "";
+  els.leaves.style.transform = "";
+  els.leaves.classList.toggle("paired", Boolean(paired));
+  els.companion.hidden = !paired;
+  reader.pairRatio = paired ? first.naturalWidth / first.naturalHeight + second.naturalWidth / second.naturalHeight : 0;
+  if (paired) els.companion.src = second.src;
+  else els.leaves.style.height = "";
+  els.readerImg.src = first.src;
+  applySpreadLayout(first.naturalWidth, first.naturalHeight);
+  if (paired) updateSpreadLayout();
   // New pages start at the top when reading forward and at the bottom when
   // reading backward. Waiting a frame lets the new full-width image establish
   // its scroll height before the edge is selected.
@@ -1225,9 +1309,9 @@ async function showPage() {
   });
 
   // preload the following page
-  if (reader.index + 1 < reader.pages) {
+  if (end < reader.pages) {
     const pre = new Image();
-    pre.src = pageUrl(reader.index + 1);
+    pre.src = pageUrl(end);
   }
 }
 
@@ -1236,19 +1320,25 @@ els.readerImg.addEventListener("load", updateSpreadLayout);
 
 // Debounce progress writes so rapid page turns don't spam the server.
 let progressSaveTimer = null;
+function readerProgressFields() {
+  const fields = { page: reader.index, pages: reader.pages };
+  if (reader.visiblePages === 2 && reader.index + 2 === reader.pages) fields.read = true;
+  return fields;
+}
 function saveReaderProgress() {
   if (!reader) return;
-  const { series, chapter, index, pages } = reader;
+  const { series, chapter } = reader;
+  const fields = readerProgressFields();
   if (progressSaveTimer) clearTimeout(progressSaveTimer);
   progressSaveTimer = setTimeout(() => {
-    saveProgress(series, chapter, { page: index, pages });
+    saveProgress(series, chapter, fields);
   }, 300);
 }
 
 function nextPage() {
-  if (!reader) return;
+  if (!reader || reader.loadingSpread) return;
   closeRefreshPanel();
-  if (fullWidthEnabled && !els.readerStage.classList.contains("spread-active")) {
+  if (readingView === "width" && !els.readerStage.classList.contains("spread-active")) {
     const stage = els.readerStage;
     const bottom = Math.max(0, stage.scrollHeight - stage.clientHeight);
     if (stage.scrollTop < bottom - 1) {
@@ -1256,8 +1346,8 @@ function nextPage() {
       return;
     }
   }
-  if (reader.index < reader.pages - 1) {
-    reader.index++;
+  if (reader.index + reader.visiblePages < reader.pages) {
+    reader.index += reader.visiblePages;
     reader.pageEdge = "top";
     noteForwardTurn();
     showPage();
@@ -1268,10 +1358,10 @@ function nextPage() {
 }
 
 function prevPage() {
-  if (!reader) return;
+  if (!reader || reader.loadingSpread) return;
   closeRefreshPanel();
   if (
-    fullWidthEnabled &&
+    readingView === "width" &&
     !els.readerStage.classList.contains("spread-active") &&
     els.readerStage.scrollTop > 1
   ) {
@@ -1294,6 +1384,7 @@ function prevPage() {
 function closeReaderUI() {
   if (els.reader.classList.contains("hidden")) return;
   closeChapterPicker();
+  closeViewPanel();
   closeRefreshPanel();
   // Cancel any in-flight flash so it can't linger over the library.
   clearTimeout(refreshFlashTimer);
@@ -1301,7 +1392,7 @@ function closeReaderUI() {
   els.readerFlash.classList.remove("phase-black", "phase-white");
   // Flush any pending progress write before tearing the reader down.
   if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; }
-  if (reader) saveProgress(reader.series, reader.chapter, { page: reader.index, pages: reader.pages });
+  if (reader) saveProgress(reader.series, reader.chapter, readerProgressFields());
   resetZoom();
   els.reader.classList.add("hidden");
   els.readerImg.src = "";
@@ -1335,6 +1426,13 @@ const MENU_STRIP_PX = 56; // keep in sync with .hit-bar.menu height
 function positionMenuStrip() {
   const shown = !els.reader.classList.contains("chrome-hidden");
   const barH = shown ? els.readerBar.offsetHeight : 0;
+  if (!viewPanel.hidden) {
+    const anchor = viewButton.getBoundingClientRect();
+    const right = Math.max(8, Math.min(els.reader.clientWidth - viewPanel.offsetWidth - 8,
+      els.reader.getBoundingClientRect().right - anchor.right));
+    viewPanel.style.right = right + "px";
+    viewPanel.style.bottom = (barH - els.readerBar.clientTop) + "px";
+  }
   els.hitMenu.style.bottom = `${barH}px`;
   // The refresh panel floats above the strip, never over it, so the close gap
   // stays tappable while the panel is open.
@@ -1344,6 +1442,7 @@ function setReaderChrome(visible) {
   els.reader.classList.toggle("chrome-hidden", !visible);
   positionMenuStrip();
   if (!visible) {
+    closeViewPanel();
     closeRefreshPanel();
     closeChapterPicker();
   }
@@ -1393,14 +1492,6 @@ els.readerSpread.addEventListener("click", () => {
   resetZoom();
   updateSpreadLayout();
 });
-els.readerFullWidth.addEventListener("click", () => {
-  fullWidthEnabled = !fullWidthEnabled;
-  try { localStorage.setItem("manga-dl.fullWidth", fullWidthEnabled ? "1" : "0"); } catch (_) {}
-  updateFullWidthSwitch();
-  resetZoom();
-  updateSpreadLayout();
-  els.readerStage.scrollTop = 0;
-});
 els.readerRefresh.addEventListener("click", toggleRefreshPanel);
 els.readerRefreshSlider.addEventListener("input", () => {
   refreshEvery = clampRefresh(els.readerRefreshSlider.value);
@@ -1411,7 +1502,7 @@ els.readerRefreshSlider.addEventListener("input", () => {
 });
 updateCropSwitch();
 updateSpreadSwitch();
-updateFullWidthSwitch();
+updateReadingView();
 updateRefreshButton();
 
 function toggleFullscreen() {
@@ -1432,6 +1523,11 @@ document.addEventListener("fullscreenchange", () => {
 
 document.addEventListener("keydown", (e) => {
   if (els.reader.classList.contains("hidden")) return;
+  if (!viewPanel.hidden) {
+    if (e.key === "Escape") { closeViewPanel(); viewButton.focus(); }
+    return;
+  }
+  if (e.key === " " && e.target.closest("button, input")) return;
   if (els.readerChapterPicker.classList.contains("open")) {
     if (e.key === "Escape") closeChapterPicker();
     return; // picker open: swallow page-turn keys

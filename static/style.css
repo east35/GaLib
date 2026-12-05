@@ -348,6 +348,7 @@ input[type="url"], input[type="text"] {
 }
 /* Resume info as a full-width strip under the cover (no nested bordered box). */
 .resume-strip {
+  border-top: 2px solid currentColor;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -572,6 +573,9 @@ input[type="url"], input[type="text"] {
   touch-action: none;
   overflow: hidden;
 }
+#reader-leaves { display: contents; }
+#reader-leaves.paired { display: flex; flex-direction: row-reverse; flex: none; }
+#reader-leaves.paired img { height: 100%; width: auto; max-width: none; max-height: none; }
 #reader-img {
   max-width: 100%;
   max-height: 100%;
@@ -632,12 +636,13 @@ input[type="url"], input[type="text"] {
   flex: 0 0 auto;
   padding: 16px 18px;
   min-height: 60px;
-  background: #000;
-  border-top: 2px solid #fff;
+  overflow-x: auto;
+  background: var(--bg-inv);
+  border-top: 2px solid var(--fg-inv);
   display: flex;
   align-items: center;
   gap: 16px;
-  color: #fff;
+  color: var(--fg-inv);
   font-size: 14px;
 }
 .reader.chrome-hidden .reader-bar { display: none; }
@@ -662,9 +667,9 @@ input[type="url"], input[type="text"] {
 
 /* Filled (inverted) buttons — solid on the reader's black bar. */
 .reader-bar .btn {
-  background: #fff;
-  color: #000;
-  border-color: #fff;
+  background: var(--fg-inv);
+  color: var(--bg-inv);
+  border-color: var(--fg-inv);
   font-weight: 700;
 }
 
@@ -675,13 +680,13 @@ input[type="url"], input[type="text"] {
   height: 44px;
   padding: 0;
   background: transparent;
-  color: #fff;
-  border-color: #fff;
+  color: var(--fg-inv);
+  border-color: var(--fg-inv);
 }
 .reader-bar .reader-icon-btn svg { display: block; }
 .reader-bar .reader-icon-btn[aria-pressed="true"] {
-  background: #fff;
-  color: #000;
+  background: var(--fg-inv);
+  color: var(--bg-inv);
 }
 
 /* E-ink page-refresh flash: paint solid black, then solid white, holding each
@@ -835,3 +840,38 @@ input[type="url"], input[type="text"] {
 }
 
 .reader.chrome-hidden .reader-chapter-picker { display: none; }
+
+#reader-view-panel {
+  position: absolute;
+  z-index: 40;
+  width: min(270px, calc(100% - 16px));
+  max-height: 65%;
+  overflow: auto;
+  padding: 10px;
+  background: var(--bg-inv);
+  color: var(--fg-inv);
+  border: 2px solid currentColor;
+  border-bottom: 0;
+  border-radius: 0;
+}
+#reader-view-panel strong, #reader-view-panel small { padding: 4px 8px; }
+#reader-view-panel button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 5px 8px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#reader-view-panel button svg { flex: 0 0 20px; }
+#reader-view-panel button[hidden] { display: none; }
+#reader-view-panel button[aria-pressed="true"]::after { content: "✓"; margin-left: auto; }
+#reader-view-panel button:disabled { color: #aaa; cursor: default; }
+#reader-view-panel small:not([hidden]) { display: block; }
+.view-options { border-top: 2px solid currentColor; margin-top: 6px; padding-top: 4px; }
