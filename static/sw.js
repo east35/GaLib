@@ -2,12 +2,13 @@
 // Network-first for the shell (so rebuilds are picked up), cache fallback when offline.
 // Cover art is cached separately so it's available offline.
 
-const CACHE = "manga-dl-v4";
+const CACHE = "manga-dl-v5";
 const COVER_CACHE = "manga-dl-covers-v1";
 const SHELL = [
   "/",
   "/index.html",
   "/app.js",
+  "/guided-reader.js",
   "/chapter-picker.js",
   "/style.css",
   "/manifest.webmanifest",

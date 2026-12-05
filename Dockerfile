@@ -8,7 +8,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py web_bundle.py ./
+COPY app.py web_bundle.py panel_detection.py ./
+COPY models ./models
 COPY static ./static
 COPY scripts/build_web_bundle.py ./scripts/build_web_bundle.py
 

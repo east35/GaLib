@@ -21,3 +21,6 @@ docker-compose.override.yml
 *@SynoEAStream
 .DS_Store
 Design.png
+
+# Local reader evaluation material
+/test manga/

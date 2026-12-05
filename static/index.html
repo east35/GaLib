@@ -148,6 +148,7 @@
     <div class="reader-stage">
       <div id="reader-leaves">
         <img id="reader-img" alt="" />
+        <div id="guided-focus" aria-hidden="true"></div>
         <img id="reader-companion" alt="" hidden />
       </div>
       <div id="reader-hit-left" class="hit"></div>
@@ -201,6 +202,14 @@
       <button type="button" data-view="width" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 5v14m20-14v14M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/></svg>Fit width</button>
       <button type="button" data-view="dual" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 4h20v16H2zM12 4v16"/></svg>Two-page</button>
       <small id="dual-hint">Two-page requires landscape and at least 640 px of width.</small>
+      <button type="button" data-view="guided" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><rect x="8" y="8" width="8" height="8"/></svg>Guided View</button>
+      <div id="guided-options" class="view-options" hidden>
+        <button type="button" data-guided="before"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 5h8v14H2z M14 5h8v14h-8z M14 11h8"/></svg>Full page before panels</button>
+        <button type="button" data-guided="after"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 5h8v14H2z M2 11h8 M14 5h8v14h-8z"/></svg>Full page after panels</button>
+        <button type="button" data-guided="motion"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 4l12 8-12 8zM3 6v12"/></svg>Animate transitions</button>
+        <label for="guided-dim">Dim surroundings <output id="guided-amount"></output></label>
+        <input id="guided-dim" type="range" min="0" max="100" step="5">
+      </div>
       <div class="view-options">
         <button type="button" id="reader-spread" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v6h-6 M20 10a8 8 0 1 0 .2 5"/></svg>
@@ -215,7 +224,7 @@
     <!-- E-ink page-refresh settings (floats above the reader bar). -->
     <div id="reader-refresh-panel" class="reader-refresh-panel hidden" role="dialog" aria-label="Page refresh">
       <div class="reader-refresh-head">
-        <span>Page refresh</span>
+        <span id="refresh-title">Page refresh</span>
         <span id="reader-refresh-value" class="reader-refresh-value">Off</span>
       </div>
       <input id="reader-refresh-slider" class="reader-refresh-slider" type="range" min="0" max="25" step="1" value="0" aria-label="Refresh every N pages" />
@@ -226,6 +235,7 @@
   </div>
 
   <script src="chapter-picker.js"></script>
+  <script src="guided-reader.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

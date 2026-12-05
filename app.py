@@ -253,7 +253,7 @@ def reset_series_progress(series):
         return existed
 
 
-def update_progress(series, chapter, *, page=None, pages=None, read=None):
+def update_progress(series, chapter, *, page=None, pages=None, read=None, panel=None):
     """Merge a progress update for one chapter and return the series entry."""
     now = time.time()
     with progress_lock:
@@ -265,6 +265,10 @@ def update_progress(series, chapter, *, page=None, pages=None, read=None):
             ch["pages"] = int(pages)
         if page is not None:
             ch["page"] = int(page)
+            if isinstance(panel, int):
+                ch["panel"] = panel
+            else:
+                ch.pop("panel", None)
         if read is None:
             # Auto-mark read once the last page is reached.
             if ch.get("pages") and ch["page"] >= ch["pages"] - 1:
@@ -448,7 +452,7 @@ def post_progress():
         return jsonify({"ok": False, "error": "series and chapter required"}), 400
     entry = update_progress(
         series, chapter,
-        page=data.get("page"),
+        page=data.get("page"), panel=data.get("panel"),
         pages=data.get("pages"),
         read=data.get("read"),
     )
@@ -813,7 +817,12 @@ def chapter_page(name, chapter, idx):
         result = autocrop_page(data)
         if result is not None:
             buf, mime = result
-            return send_file(buf, mimetype=mime)
+            if request.args.get("panels") != "1":
+                return send_file(buf, mimetype=mime)
+            data = buf.getvalue()
+    if request.args.get("panels") == "1":
+        from panel_detection import page_frames
+        return jsonify(frames=page_frames(data, CONFIG_PATH.parent / "panel-cache"))
     mime, _ = mimetypes.guess_type(names[idx])
     return send_file(io.BytesIO(data), mimetype=mime or "image/jpeg")
 
