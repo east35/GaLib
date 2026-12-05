@@ -63,6 +63,21 @@ class ChapterCatalogTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"pages": 2})
 
+    def test_panel_route_returns_json_metadata_for_the_requested_page(self):
+        chapter = self.series / "Chapter 0001.cbz"
+        with zipfile.ZipFile(chapter, "w") as archive:
+            archive.writestr("001.jpg", b"page bytes")
+
+        frames = [[0.5, 0.1, 0.9, 0.4]]
+        with mock.patch("panel_detection.page_frames", return_value=frames) as detect:
+            response = self.client.get(
+                "/api/series/One%20Piece/chapters/Chapter%200001.cbz/page/0?panels=1"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"frames": frames})
+        self.assertEqual(detect.call_args.args[0], b"page bytes")
+
 
 class ChapterPickerTests(unittest.TestCase):
     def test_window_starts_near_current_chapter_and_extends_both_directions(self):
@@ -112,13 +127,23 @@ class ChapterPickerTests(unittest.TestCase):
             cwd=ROOT,
             check=True,
         )
+        subprocess.run(
+            ["node", "--check", ROOT / "static" / "guided-reader.js"],
+            cwd=ROOT,
+            check=True,
+        )
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         self.assertLess(
             html.index('src="chapter-picker.js"'),
             html.index('src="app.js"'),
         )
+        self.assertLess(
+            html.index('src="guided-reader.js"'),
+            html.index('src="app.js"'),
+        )
         service_worker = (ROOT / "static" / "sw.js").read_text(encoding="utf-8")
         self.assertIn('"/chapter-picker.js"', service_worker)
+        self.assertIn('"/guided-reader.js"', service_worker)
 
 
 if __name__ == "__main__":

@@ -82,7 +82,7 @@ const GuidedReader = (() => {
     const state = reader?.guided;
     if (!state) return;
     const sequence = steps(state.frames.length);
-    if (!sequence.includes(state.index)) state.index = state.index < 0 ? sequence[0] : sequence.at(-1);
+    if (!sequence.includes(state.index)) state.index = state.index < 0 ? sequence[0] : sequence[sequence.length - 1];
     paint(state,true);
     saveReaderProgress();
   }
