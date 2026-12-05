@@ -10,6 +10,7 @@ The download half is provided by an optional acquisition plugin mounted at
 `finder/` (the GaLib-Finder submodule). When it is absent the reader/library
 stay fully usable and the download endpoints report 503.
 """
+import hashlib
 import hmac
 import io
 import json
@@ -25,6 +26,7 @@ import time
 import uuid
 import webbrowser
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import timedelta
 from pathlib import Path
 
@@ -253,7 +255,7 @@ def reset_series_progress(series):
         return existed
 
 
-def update_progress(series, chapter, *, page=None, pages=None, read=None):
+def update_progress(series, chapter, *, page=None, pages=None, read=None, panel=None):
     """Merge a progress update for one chapter and return the series entry."""
     now = time.time()
     with progress_lock:
@@ -265,6 +267,10 @@ def update_progress(series, chapter, *, page=None, pages=None, read=None):
             ch["pages"] = int(pages)
         if page is not None:
             ch["page"] = int(page)
+            if isinstance(panel, int):
+                ch["panel"] = panel
+            else:
+                ch.pop("panel", None)
         if read is None:
             # Auto-mark read once the last page is reached.
             if ch.get("pages") and ch["page"] >= ch["pages"] - 1:
@@ -448,7 +454,7 @@ def post_progress():
         return jsonify({"ok": False, "error": "series and chapter required"}), 400
     entry = update_progress(
         series, chapter,
-        page=data.get("page"),
+        page=data.get("page"), panel=data.get("panel"),
         pages=data.get("pages"),
         read=data.get("read"),
     )
@@ -635,7 +641,7 @@ def _make_thumb(data: bytes, dest: Path) -> bool:
         img.load()
         img = img.convert("RGB")
         img.thumbnail(THUMB_SIZE, Image.LANCZOS)
-        tmp = dest.with_suffix(".tmp")
+        tmp = dest.with_suffix(f".{uuid.uuid4().hex}.tmp")
         img.save(tmp, "JPEG", quality=82, optimize=True)
         os.replace(tmp, dest)
         return True
@@ -643,9 +649,70 @@ def _make_thumb(data: bytes, dest: Path) -> bool:
         return False
 
 
+_VOLUME = re.compile(r"(?:^|[^a-z0-9])v(?:ol(?:ume)?)?[. _-]*(\d+)(?!\d)", re.I)
+_IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp"}
+
+
+def archive_cover(archive, cache):
+    stat = archive.stat()
+    key = f"{archive}:{stat.st_size}:{stat.st_mtime_ns}".encode()
+    thumb = cache / (hashlib.sha256(key).hexdigest() + ".jpg")
+    if thumb.is_file():
+        return send_file(thumb, mimetype="image/jpeg")
+    with zipfile.ZipFile(archive) as zf:
+        images = [n for n in zf.namelist() if Path(n).suffix.lower() in _IMAGE_TYPES
+                  and not n.startswith("__MACOSX/") and not Path(n).name.startswith(".")]
+        if not images:
+            return None
+        names = sorted(images)
+        front = next((n for n in names if re.search(
+            r"(?:^|[^a-z])(?:front[ _-]*)?cover(?:[^a-z]|$)", Path(n).stem, re.I)
+            and not re.search(r"(?:back|rear)[ _-]*cover", Path(n).stem, re.I)), names[0])
+        info = next((n for n in zf.namelist() if Path(n).name.lower() == "comicinfo.xml"), None)
+        if info and zf.getinfo(info).file_size <= 1024 * 1024:
+            try:
+                for page in ET.fromstring(zf.read(info)).findall("./Pages/Page"):
+                    if page.get("Type", "").lower() == "frontcover":
+                        index = int(page.get("Image", "-1"))
+                        if 0 <= index < len(names):
+                            front = names[index]
+                            break
+            except (ET.ParseError, ValueError):
+                pass
+        data = zf.read(front)
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        if _make_thumb(data, thumb):
+            return send_file(thumb, mimetype="image/jpeg")
+    except OSError:
+        pass
+    return send_file(io.BytesIO(data), mimetype=mimetypes.guess_type(front)[0] or "image/jpeg")
+
+
 @app.route("/api/series/<name>/cover")
 def series_cover(name):
     series = safe_series_dir(name)
+
+    current = request.args.get("chapter")
+    if current and Path(current).name == current and current.lower().endswith(".cbz"):
+        archive = series / current
+        if archive.is_file():
+            volume = _VOLUME.search(archive.stem)
+            if volume:
+                # Chapter-per-file releases can share a volume. Use its opener.
+                siblings = [p for p in chapter_files(series)
+                            if (match := _VOLUME.search(p.stem))
+                            and int(match[1]) == int(volume[1])]
+                def chapter_number(path):
+                    match = re.search(r"(?:^|[\W_])(?:ch(?:apter)?|c)[. _-]*(\d+(?:\.\d+)?)", path.stem, re.I)
+                    return (float(match[1]) if match else -1, path.name)
+                archive = min(siblings, key=chapter_number, default=archive)
+            try:
+                response = archive_cover(archive, CONFIG_PATH.parent / "cover-cache")
+                if response is not None:
+                    return response
+            except (OSError, zipfile.BadZipFile, RuntimeError):
+                pass
 
     # Fast path: serve cached thumbnail.
     thumb = series / "thumb.jpg"
@@ -813,7 +880,12 @@ def chapter_page(name, chapter, idx):
         result = autocrop_page(data)
         if result is not None:
             buf, mime = result
-            return send_file(buf, mimetype=mime)
+            if request.args.get("panels") != "1":
+                return send_file(buf, mimetype=mime)
+            data = buf.getvalue()
+    if request.args.get("panels") == "1":
+        from panel_detection import page_frames
+        return jsonify(frames=page_frames(data, CONFIG_PATH.parent / "panel-cache"))
     mime, _ = mimetypes.guess_type(names[idx])
     return send_file(io.BytesIO(data), mimetype=mime or "image/jpeg")
 

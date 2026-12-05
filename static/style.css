@@ -132,7 +132,6 @@ body.reader-open { overflow: hidden; overscroll-behavior: none; }
   .topbar-actions .theme-toggle button { flex: 1; }
   /* Refresh + settings share one row in the sheet. */
   .topbar-actions .topbar-iconrow { width: 100%; }
-  .topbar-actions .topbar-iconrow > * { flex: 1; }
 }
 .brand {
   display: flex;
@@ -191,7 +190,7 @@ body.reader-open { overflow: hidden; overscroll-behavior: none; }
   font-weight: 700;
 }
 .btn.ghost { background: var(--bg); }
-#app-settings { height: 45.75px; padding: 0 12px; }
+.topbar-iconrow > .btn { width: 45.75px; height: 45.75px; padding: 0; flex: none; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -318,6 +317,8 @@ input[type="url"], input[type="text"] {
    edge is invisible against the inverted (light) section, and only the
    progress strip is inverted. */
 #inprogress .series-card { border-color: var(--bg); }
+#inprogress .cover,
+#inprogress .cover-placeholder { border-bottom: 0; }
 /* Library + Complete cards are inverted blocks with a framing border (the
    inverted bg colour, e.g. white-on-black in dark mode). */
 #library .series-card,
@@ -875,3 +876,18 @@ input[type="url"], input[type="text"] {
 #reader-view-panel button:disabled { color: #aaa; cursor: default; }
 #reader-view-panel small:not([hidden]) { display: block; }
 .view-options { border-top: 2px solid currentColor; margin-top: 6px; padding-top: 4px; }
+
+#guided-focus { display: none; }
+.reader-stage.guided #reader-leaves {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--guided-width);
+  transform-origin: top left;
+  overflow: hidden;
+}
+.reader-stage.guided #reader-img { width: 100%; height: auto; max-height: none; }
+.reader-stage.guided #guided-focus { display: block; position: absolute; pointer-events: none; }
+#guided-options label { display: flex; justify-content: space-between; padding: 6px 8px; }
+#guided-dim { width: calc(100% - 16px); margin: 6px 8px; accent-color: currentColor; }

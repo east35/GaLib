@@ -1,0 +1,1 @@
+The local CPU detector is the 1024-pixel ONNX export of [Gunnm92/comic-panel-bubble-detection-yolo13n](https://huggingface.co/Gunnm92/comic-panel-bubble-detection-yolo13n/tree/891e15bc042279aab8718861e514805ec2dd23bd). The publisher identifies the weights as Apache-2.0. Class 0 is panel and class 1 is speech bubble.

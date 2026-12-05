@@ -407,6 +407,10 @@ async function saveProgress(name, file, fields) {
   if (!s.chapters) s.chapters = {};
   const c = s.chapters[file] || (s.chapters[file] = { page: 0, pages: 0, read: false });
   if (fields.page != null) c.page = fields.page;
+  if (fields.page != null) {
+    if (fields.panel != null) c.panel = fields.panel;
+    else delete c.panel;
+  }
   if (fields.pages != null) c.pages = fields.pages;
   if (fields.read != null) c.read = fields.read;
   else if (c.pages && c.page >= c.pages - 1) c.read = true;
@@ -521,12 +525,17 @@ function renderSections() {
   for (const s of rest) els.library.appendChild(renderCard(s, "library"));
 }
 
+function seriesCoverUrl(name) {
+  const base = `/api/series/${encodeURIComponent(name)}/cover`;
+  const current = seriesProgress(name)?.current;
+  return current ? base + "?chapter=" + encodeURIComponent(current) : base;
+}
+
 function renderCard(s, kind) {
   const card = document.createElement("div");
   card.className = "series-card";
-  const enc = encodeURIComponent(s.name);
   const cover = s.has_cover
-    ? `<img class="cover" src="/api/series/${enc}/cover" alt="" loading="lazy">`
+    ? `<img class="cover" src="${seriesCoverUrl(s.name)}" alt="" loading="lazy">`
     : `<div class="cover-placeholder">${escapeHtml(initials(s.title))}</div>`;
 
   if (kind === "inprogress") {
@@ -607,7 +616,7 @@ const STATUS_LABELS = { 1: "Ongoing", 2: "Completed", 3: "Licensed", 5: "Cancell
 function renderSeriesDetail(series, d, hasCover) {
   d = d || {};
   const cover = hasCover
-    ? `<img class="sd-cover" src="/api/series/${encodeURIComponent(series.name)}/cover" alt="">`
+    ? `<img class="sd-cover" src="${seriesCoverUrl(series.name)}" alt="">`
     : "";
   const author = d.author ? escapeHtml(d.author) : "";
   const artist = d.artist && d.artist !== d.author ? escapeHtml(d.artist) : "";
@@ -779,6 +788,8 @@ async function openReader(series, chapters, chapIdx, startPage = 0) {
     pages: res.pages,
     index: Math.min(Math.max(0, startPage), Math.max(0, res.pages - 1)),
   };
+  const previous = chapterProgress(series.name, chapter.file);
+  if (previous?.page === reader.index) reader.resumePanel = previous.panel;
   pageTurnsSinceRefresh = 0;
   updateReaderTitle();
   markReadThrough(series.name, chapter.file, chapters.map((c) => c.file)); // catch up earlier chapters
@@ -913,6 +924,8 @@ function updateReadingView() {
       viewButton.setAttribute("aria-label", viewButton.title);
     }
   }
+  GuidedReader.syncControls();
+  updateRefreshButton();
   $("#dual-hint").hidden = dualViewport.matches;
   els.readerSpread.hidden = readingView !== "page";
   els.readerStage.classList.toggle("full-width-active", effective === "width");
@@ -932,10 +945,17 @@ viewButton.addEventListener("click", () => {
 for (const choice of viewChoices) {
   choice.addEventListener("click", () => {
     readingView = choice.dataset.view;
+    pageTurnsSinceRefresh = 0;
+    refreshEvery = clampRefresh(localStorage.getItem(refreshKey()));
     try { localStorage.setItem("manga-dl.readingView", readingView); } catch (_) {}
     updateReadingView();
-    closeViewPanel();
-    viewButton.focus();
+    if (readingView === "guided") {
+      positionMenuStrip();
+      $("#guided-options").scrollIntoView({ block: "nearest" });
+    } else {
+      closeViewPanel();
+      viewButton.focus();
+    }
     if (reader) showPage();
   });
 }
@@ -951,7 +971,8 @@ dualViewport.addEventListener("change", () => {
 // black→white to force a full waveform refresh and clear ghosting. 0 = off.
 // Opt-in, persisted. Counts only forward turns (like the read direction).
 let refreshEvery = 0;
-try { refreshEvery = clampRefresh(localStorage.getItem("manga-dl.refresh")); } catch (_) {}
+function refreshKey() { return readingView === "guided" ? "manga-dl.panelRefresh" : "manga-dl.refresh"; }
+try { refreshEvery = clampRefresh(localStorage.getItem(refreshKey())); } catch (_) {}
 let pageTurnsSinceRefresh = 0;
 let refreshFlashTimer = null;
 
@@ -960,14 +981,20 @@ function clampRefresh(v) {
 }
 
 function formatRefreshEvery(v) {
-  return v > 0 ? `After ${v} ${v === 1 ? "page" : "pages"}` : "Off";
+  const unit = readingView === "guided" ? "panel" : "page";
+  return v > 0 ? `After ${v} ${unit}${v === 1 ? "" : "s"}` : "Off";
 }
 
 function updateRefreshButton() {
-  els.readerRefresh.setAttribute("aria-pressed", refreshEvery > 0 ? "true" : "false");
-  els.readerRefresh.title = refreshEvery > 0
-    ? `Page refresh: after ${refreshEvery} ${refreshEvery === 1 ? "page" : "pages"}`
-    : "Page refresh: off";
+  const unit = readingView === "guided" ? "panel" : "page";
+  const title = unit === "panel" ? "Panel refresh" : "Page refresh";
+  $("#refresh-title").textContent = title;
+  els.readerRefreshPanel.setAttribute("aria-label", title);
+  els.readerRefresh.setAttribute("aria-label", title);
+  els.readerRefresh.setAttribute("aria-pressed", String(refreshEvery > 0));
+  els.readerRefresh.title = title + " · " + formatRefreshEvery(refreshEvery);
+  els.readerRefreshSlider.setAttribute("aria-label", "Refresh every N " + unit + "s");
+  $(".reader-refresh-copy").textContent = "Flash the screen after this many forward " + unit + " turns to clear e-ink ghosting. 0 turns it off.";
 }
 
 function updateRefreshPanelUI() {
@@ -1103,6 +1130,7 @@ function onStagePointerMove(e) {
       (Math.abs(e.clientX - tapStart.x) > TAP_SLOP_PX || Math.abs(e.clientY - tapStart.y) > TAP_SLOP_PX)) {
     tapStart = null;
   }
+  if (readingView === "guided") return;
   if (activePointers.size >= 2 && pinchStart) {
     const [a, b] = [...activePointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -1224,6 +1252,7 @@ function applySpreadLayout(natW, natH) {
 
 // Re-apply from the currently displayed image (resize / fullscreen / toggle).
 function updateSpreadLayout() {
+  if (reader?.guided && readingView === "guided") return GuidedReader.paint(reader.guided);
   applySpreadLayout();
   if (reader?.pairRatio && !els.companion.hidden) {
     els.leaves.style.height = Math.min(els.readerStage.clientHeight,
@@ -1251,8 +1280,16 @@ async function decodePage(url) {
 async function showPage() {
   if (!reader) return;
   const token = ++pageToken;
+  const key = reader.chapter + "/" + reader.index;
+  const same = reader.guided?.key === key;
+  const storedPanel = same ? reader.guided.index : reader.resumePanel;
+  delete reader.resumePanel;
+  reader.guided = null;
+  els.readerStage.classList.remove("guided");
+  els.leaves.style.transition = "";
   reader.visiblePages = 1;
   const url = pageUrl(reader.index);
+  const metadata = readingView === "guided" ? GuidedReader.frames(url) : null;
   const dual = dualActive();
   const backward = reader.pageEdge === "bottom";
   const adjacent = reader.index + (backward ? -1 : 1);
@@ -1282,7 +1319,7 @@ async function showPage() {
   els.readerCounter.textContent = paired
     ? `${reader.index + 1}–${end} / ${reader.pages}`
     : `${reader.index + 1} / ${reader.pages}`;
-  saveReaderProgress();
+  if (!metadata) saveReaderProgress();
   resetZoom();
   els.readerImg.style.transform = "";
   els.leaves.style.transform = "";
@@ -1308,6 +1345,21 @@ async function showPage() {
       : 0;
   });
 
+  if (metadata) {
+    const frames = await metadata;
+    if (token !== pageToken || !reader) return;
+    const sequence = GuidedReader.steps(frames.length);
+    const index = sequence.includes(storedPanel) ? storedPanel : backward ? sequence.at(-1) : sequence[0];
+    if (els.readerImg.naturalWidth) {
+      reader.guided = {key, frames, index, width: els.readerImg.naturalWidth, height: els.readerImg.naturalHeight};
+      GuidedReader.paint(reader.guided);
+      if (reader.enteredForward && frames[index]) noteForwardTurn();
+    }
+    reader.enteredForward = false;
+    saveReaderProgress();
+    if (end < reader.pages) GuidedReader.frames(pageUrl(end));
+  }
+
   // preload the following page
   if (end < reader.pages) {
     const pre = new Image();
@@ -1322,6 +1374,12 @@ els.readerImg.addEventListener("load", updateSpreadLayout);
 let progressSaveTimer = null;
 function readerProgressFields() {
   const fields = { page: reader.index, pages: reader.pages };
+  if (reader.guided && readingView === "guided") {
+    fields.panel = reader.guided.index;
+    if (reader.index === reader.pages - 1 && !chapterProgress(reader.series, reader.chapter)?.read) {
+      fields.read = fields.panel === GuidedReader.steps(reader.guided.frames.length).at(-1);
+    }
+  }
   if (reader.visiblePages === 2 && reader.index + 2 === reader.pages) fields.read = true;
   return fields;
 }
@@ -1338,6 +1396,7 @@ function saveReaderProgress() {
 function nextPage() {
   if (!reader || reader.loadingSpread) return;
   closeRefreshPanel();
+  if (GuidedReader.turn(1)) return;
   if (readingView === "width" && !els.readerStage.classList.contains("spread-active")) {
     const stage = els.readerStage;
     const bottom = Math.max(0, stage.scrollHeight - stage.clientHeight);
@@ -1349,10 +1408,12 @@ function nextPage() {
   if (reader.index + reader.visiblePages < reader.pages) {
     reader.index += reader.visiblePages;
     reader.pageEdge = "top";
-    noteForwardTurn();
+    if (readingView === "guided") reader.enteredForward = true;
+    else noteForwardTurn();
     showPage();
   } else if (reader.chapIdx + 1 < reader.chapters.length) {
-    noteForwardTurn();
+    if (readingView === "guided") reader.enteredForward = true;
+    else noteForwardTurn();
     switchChapter(reader.chapIdx + 1, false);
   }
 }
@@ -1360,6 +1421,7 @@ function nextPage() {
 function prevPage() {
   if (!reader || reader.loadingSpread) return;
   closeRefreshPanel();
+  if (GuidedReader.turn(-1)) return;
   if (
     readingView === "width" &&
     !els.readerStage.classList.contains("spread-active") &&
@@ -1496,9 +1558,10 @@ els.readerRefresh.addEventListener("click", toggleRefreshPanel);
 els.readerRefreshSlider.addEventListener("input", () => {
   refreshEvery = clampRefresh(els.readerRefreshSlider.value);
   pageTurnsSinceRefresh = 0;
-  try { localStorage.setItem("manga-dl.refresh", String(refreshEvery)); } catch (_) {}
+  try { localStorage.setItem(refreshKey(), String(refreshEvery)); } catch (_) {}
   updateRefreshButton();
   updateRefreshPanelUI();
+  GuidedReader.syncControls();
 });
 updateCropSwitch();
 updateSpreadSwitch();

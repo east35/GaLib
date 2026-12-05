@@ -11,3 +11,5 @@ config/
 galib-logo.png
 pick_folder.py
 PLAN-*.md
+
+test manga/
