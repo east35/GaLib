@@ -258,7 +258,9 @@ function chapterHasData(ch) {
 }
 
 function pushFields(ch) {
-  return { page: ch.page || 0, pages: ch.pages || 0, read: !!ch.read };
+  const fields = { page: ch.page || 0, pages: ch.pages || 0, read: !!ch.read };
+  if (Number.isInteger(ch.panel)) fields.panel = ch.panel;
+  return fields;
 }
 
 // Merge two progress maps chapter-by-chapter, newest `updated` wins. Returns the
@@ -1349,7 +1351,7 @@ async function showPage() {
     const frames = await metadata;
     if (token !== pageToken || !reader) return;
     const sequence = GuidedReader.steps(frames.length);
-    const index = sequence.includes(storedPanel) ? storedPanel : backward ? sequence.at(-1) : sequence[0];
+    const index = sequence.includes(storedPanel) ? storedPanel : backward ? sequence[sequence.length - 1] : sequence[0];
     if (els.readerImg.naturalWidth) {
       reader.guided = {key, frames, index, width: els.readerImg.naturalWidth, height: els.readerImg.naturalHeight};
       GuidedReader.paint(reader.guided);
@@ -1377,7 +1379,8 @@ function readerProgressFields() {
   if (reader.guided && readingView === "guided") {
     fields.panel = reader.guided.index;
     if (reader.index === reader.pages - 1 && !chapterProgress(reader.series, reader.chapter)?.read) {
-      fields.read = fields.panel === GuidedReader.steps(reader.guided.frames.length).at(-1);
+      const steps = GuidedReader.steps(reader.guided.frames.length);
+      fields.read = fields.panel === steps[steps.length - 1];
     }
   }
   if (reader.visiblePages === 2 && reader.index + 2 === reader.pages) fields.read = true;
@@ -1583,6 +1586,12 @@ document.addEventListener("fullscreenchange", () => {
   els.reader.classList.toggle("is-fullscreen", !!document.fullscreenElement);
   updateSpreadLayout(); // stage resizes when the bar hides/shows
 });
+
+// Android shells use this hook for short presses of the physical page buttons.
+window.mangaTurnPage = (direction) => {
+  const key = { next: "ArrowLeft", prev: "ArrowRight" }[direction];
+  if (key) document.dispatchEvent(new KeyboardEvent("keydown", { key }));
+};
 
 document.addEventListener("keydown", (e) => {
   if (els.reader.classList.contains("hidden")) return;
