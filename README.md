@@ -36,6 +36,10 @@ Set a password before exposing it beyond your LAN, and only set
 `MANGA_DL_COOKIE_SECURE=1` when every entry point is HTTPS (e.g. behind a
 reverse proxy with TLS). See `.env.example`.
 
+After five wrong passwords in a row, further tries from the same address have to
+wait, up to five minutes. Behind a proxy, set `MANGA_DL_CLIENT_IP_HEADER` to the
+header it puts the visitor's address in, or all visitors share the wait.
+
 ## Layout
 
 - `app.py` — Flask server (UI, library + reader APIs, progress, download jobs).
