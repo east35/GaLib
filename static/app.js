@@ -1109,6 +1109,7 @@ function onStagePointerDown(e) {
     ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() }
     : null; // a second finger makes it a pinch, never a tap
   if (activePointers.size === 2) {
+    finishGuidedPan();
     const [a, b] = [...activePointers.values()];
     pinchStart = {
       dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
@@ -1119,6 +1120,9 @@ function onStagePointerDown(e) {
     };
     panStart = null;
     e.preventDefault();
+  } else if (activePointers.size === 1 && readingView === "guided") {
+    panStart = GuidedReader.startPan(reader?.guided, e.clientX, e.clientY);
+    if (panStart) e.preventDefault();
   } else if (activePointers.size === 1 && isZoomed()) {
     const p = [...activePointers.values()][0];
     panStart = { x: p.x, y: p.y, tx: zoomState.tx, ty: zoomState.ty };
@@ -1132,7 +1136,13 @@ function onStagePointerMove(e) {
       (Math.abs(e.clientX - tapStart.x) > TAP_SLOP_PX || Math.abs(e.clientY - tapStart.y) > TAP_SLOP_PX)) {
     tapStart = null;
   }
-  if (readingView === "guided") return;
+  if (readingView === "guided") {
+    if (activePointers.size === 1 && !tapStart && panStart?.state) {
+      GuidedReader.pan(panStart, e.clientX, e.clientY);
+      e.preventDefault();
+    }
+    return;
+  }
   if (activePointers.size >= 2 && pinchStart) {
     const [a, b] = [...activePointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
@@ -1158,7 +1168,15 @@ function onStagePointerMove(e) {
   }
 }
 
+function finishGuidedPan() {
+  if (!panStart?.dragging) return;
+  const {state} = panStart;
+  panStart = null;
+  if (reader?.guided === state) GuidedReader.paint(state);
+}
+
 function onStagePointerUp(e) {
+  finishGuidedPan();
   const tap = e.type === "pointerup" && tapStart && tapStart.id === e.pointerId &&
     activePointers.size === 1 && Date.now() - tapStart.t <= TAP_MAX_MS;
   tapStart = null;

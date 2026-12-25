@@ -12,7 +12,7 @@ services:
     security_opt:
       - label:disable
     volumes:
-      - /home/Admin/srv/mounts/nas-media/manga:/data/downloads
+      - /home/Admin/srv/library/manga:/data/downloads
       - ./config:/data/config
     environment:
       MANGA_DL_NO_BROWSER: "1"
