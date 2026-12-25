@@ -27,11 +27,12 @@ const GuidedReader = (() => {
   function paint(state, animate = false) {
     if (!state || readingView !== "guided") return;
     const { width, height, frames, index } = state;
-    const box = frames[index];
+    const box = state.adjusted || frames[index];
     const [left, top, right, bottom] = box || [0, 0, 1, 1];
     const stage = els.readerStage;
     const scale = Math.min(stage.clientWidth / ((right-left)*width),
       stage.clientHeight / ((bottom-top)*height)) * (box ? 0.91 : 1);
+    state.scale = scale;
     const x = (stage.clientWidth - (left+right)*width*scale)/2;
     const y = (stage.clientHeight - (top+bottom)*height*scale)/2;
     stage.classList.add("guided");
@@ -40,10 +41,11 @@ const GuidedReader = (() => {
     els.leaves.style.setProperty("--guided-width", width + "px");
     els.leaves.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
     const focus = document.getElementById("guided-focus");
+    const dragging = panStart?.dragging && panStart.state === state && panStart.index === index;
     Object.assign(focus.style, {
       transition: timing ? ["left","top","width","height","opacity"].map(k => k+" "+timing).join(",") : "",
       left: left*100+"%", top: top*100+"%", width: (right-left)*100+"%", height: (bottom-top)*100+"%",
-      boxShadow: "0 0 0 "+Math.max(width,height)*2+"px black", opacity: box ? settings.dim/100 : 0
+      boxShadow: "0 0 0 "+Math.max(width,height)*2+"px black", opacity: box && !dragging ? settings.dim/100 : 0
     });
     if (timing && box && state.lastBox && state.lastBox !== box) {
       focus.animate([{opacity:settings.dim/100},{opacity:settings.dim/250},{opacity:settings.dim/100}],
@@ -54,12 +56,32 @@ const GuidedReader = (() => {
       (box ? ` · ${index+1}/${frames.length}` : "");
   }
 
+  // Move the focus window within the original page. Never mutate cached detections.
+  function startPan(state, x, y) {
+    if (!state?.frames[state.index]) return null;
+    return {state, index:state.index, box:state.adjusted || state.frames[state.index], x, y};
+  }
+
+  function pan(start, x, y) {
+    const {state, index, box:[left,top,right,bottom]} = start;
+    if (reader?.guided !== state || state.index !== index) return;
+    const dx = Math.max(-left, Math.min(1-right, (start.x-x)/(state.width*state.scale)));
+    const dy = Math.max(-top, Math.min(1-bottom, (start.y-y)/(state.height*state.scale)));
+    if (!start.dragging) {
+      start.dragging = true;
+      document.getElementById("guided-focus").getAnimations().forEach(animation => animation.cancel());
+    }
+    state.adjusted = [left+dx, top+dy, right+dx, bottom+dy];
+    paint(state);
+  }
+
   function turn(direction) {
     const state = reader.guided;
     if (readingView !== "guided" || !state) return false;
     const sequence = steps(state.frames.length);
     const next = sequence[sequence.indexOf(state.index)+direction];
     if (next === undefined) return false;
+    state.adjusted = null;
     state.index = next;
     paint(state, true);
     if (direction > 0 && state.frames[next]) noteForwardTurn();
@@ -82,7 +104,10 @@ const GuidedReader = (() => {
     const state = reader?.guided;
     if (!state) return;
     const sequence = steps(state.frames.length);
-    if (!sequence.includes(state.index)) state.index = state.index < 0 ? sequence[0] : sequence[sequence.length - 1];
+    if (!sequence.includes(state.index)) {
+      state.adjusted = null;
+      state.index = state.index < 0 ? sequence[0] : sequence[sequence.length - 1];
+    }
     paint(state,true);
     saveReaderProgress();
   }
@@ -90,5 +115,5 @@ const GuidedReader = (() => {
     button.onclick = () => { const key=button.dataset.guided; settings[key]=!settings[key]; changed(); };
   }
   document.getElementById("guided-dim").oninput = event => { settings.dim=Number(event.target.value); changed(); };
-  return { frames, steps, paint, turn, syncControls };
+  return { frames, steps, paint, turn, startPan, pan, syncControls };
 })();
