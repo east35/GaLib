@@ -13,6 +13,7 @@ stay fully usable and the download endpoints report 503.
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import mimetypes
 import os
@@ -34,6 +35,7 @@ from flask import (
     Flask, abort, jsonify, redirect, render_template_string, request,
     send_file, send_from_directory, session,
 )
+import throttle
 import web_bundle
 
 # Optional acquisition plugin (GaLib-Finder), mounted at finder/. Guard the
@@ -73,6 +75,11 @@ AUTH_PASSWORD = os.environ.get("MANGA_DL_PASSWORD") or ""
 AUTH_USERNAME = os.environ.get("MANGA_DL_USERNAME") or ""  # optional second factor
 AUTH_ENABLED = bool(AUTH_PASSWORD)
 COOKIE_SECURE = os.environ.get("MANGA_DL_COOKIE_SECURE") == "1"
+# Behind a proxy every visitor has the proxy's address, so one guesser would
+# make everybody wait. Name the header the proxy always sets itself, such as
+# CF-Connecting-IP. Leave empty without one: a visitor could forge it.
+CLIENT_IP_HEADER = os.environ.get("MANGA_DL_CLIENT_IP_HEADER") or ""
+signin_throttle = throttle.Throttle()
 
 # Paths reachable before logging in (login form + the assets it needs, plus
 # PWA bits so install works at the login screen). Everything else is gated.
@@ -115,6 +122,14 @@ def _credentials_ok(username, password):
     if AUTH_USERNAME:
         ok = hmac.compare_digest(username.encode(), AUTH_USERNAME.encode()) and ok
     return ok
+
+
+def _client_address():
+    forwarded = request.headers.get(CLIENT_IP_HEADER, "").strip() if CLIENT_IP_HEADER else ""
+    try:
+        return str(ipaddress.ip_address(forwarded))
+    except ValueError:
+        return request.remote_addr
 
 
 @app.before_request
@@ -173,7 +188,14 @@ def login():
         return redirect("/")
     error = ""
     if request.method == "POST":
+        address = _client_address()
+        wait = signin_throttle.attempt(address)
+        if wait:
+            page = render_template_string(
+                LOGIN_HTML, error=throttle.wait_text(wait), show_user=bool(AUTH_USERNAME))
+            return page, 429, {"Retry-After": str(wait)}
         if _credentials_ok(request.form.get("username", ""), request.form.get("password", "")):
+            signin_throttle.passed(address)
             session.permanent = True
             session["authed"] = True
             return redirect("/")
